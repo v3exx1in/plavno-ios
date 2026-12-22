@@ -1,0 +1,75 @@
+name: Plavno iOS
+on:
+  push:
+    branches: [ main ]
+    paths-ignore: [ '**.md' ]
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  SRC: /Users/Shared/telegram-ios
+  CACHE: /Users/Shared/bazel-cache
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: xcode-27
+    timeout-minutes: 355
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: iphone, configuration: release_arm64 }
+          - { name: simulator, configuration: release_sim_arm64 }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Xcode и место на диске
+        run: |
+          sudo xcode-select -s /Applications/Xcode_27.1.app/Contents/Developer
+          for x in /Applications/Xcode_27.app /Applications/Xcode_27.2.app /Applications/Xcode_27.3_Release_Candidate.app "$HOME/Library/Android"; do sudo rm -rf "$x"; done
+          xcodebuild -version; sysctl -n hw.ncpu hw.memsize; df -h /
+      - name: Исходники Telegram
+        run: |
+          mkdir -p "$SRC" && cd "$SRC" && git init -q
+          git remote add origin https://github.com/TelegramMessenger/Telegram-iOS.git
+          git fetch -q --depth 1 origin "$(cat "$GITHUB_WORKSPACE/UPSTREAM")"
+          git checkout -q FETCH_HEAD
+          git submodule update --init --recursive --depth 1 --jobs 8 > /dev/null
+          git apply --whitespace=nowarn "$GITHUB_WORKSPACE/plavno-ios.patch"
+          git status --short | head -40; df -h /
+      - name: Временная подпись
+        run: bash tools/make_signing.sh "$RUNNER_TEMP/signing"
+      - uses: actions/cache/restore@v4
+        with:
+          path: /Users/Shared/bazel-cache
+          key: bazel-${{ matrix.name }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: bazel-${{ matrix.name }}-
+      - name: Быстрая проверка изменённых модулей
+        run: |
+          cd "$SRC"
+          for t in //submodules/Display:Display //submodules/AvatarNode:AvatarNode //submodules/PasscodeCore:PasscodeCore; do
+            python3 -u build-system/Make/Make.py --cacheDir="$CACHE" build --configurationPath="$GITHUB_WORKSPACE/config.json" --codesigningInformationPath="$RUNNER_TEMP/signing" --configuration=${{ matrix.configuration }} --buildNumber=${{ github.run_number }} --target "$t"
+          done
+      - name: Сборка приложения
+        timeout-minutes: 310
+        run: |
+          cd "$SRC"
+          python3 -u build-system/Make/Make.py --cacheDir="$CACHE" build --configurationPath="$GITHUB_WORKSPACE/config.json" --codesigningInformationPath="$RUNNER_TEMP/signing" --configuration=${{ matrix.configuration }} --buildNumber=${{ github.run_number }}
+          mkdir -p "$GITHUB_WORKSPACE/out"
+          cp bazel-bin/Telegram/Telegram.ipa "$GITHUB_WORKSPACE/out/Plavno-iOS.ipa"
+      - name: Сохранить готовые части
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: /Users/Shared/bazel-cache
+          key: bazel-${{ matrix.name }}-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Проверка ipa
+        run: bash tools/check_ipa.sh out/Plavno-iOS.ipa
+      - name: Запуск в симуляторе
+        if: matrix.name == 'simulator'
+        run: bash tools/run_simulator.sh out
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Plavno-${{ matrix.name }}
+          path: out
+          if-no-files-found: ignore

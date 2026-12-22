@@ -1,0 +1,13 @@
+{
+	"bundle_id": "app.plavno.messenger",
+	"api_id": "0",
+	"api_hash": "0",
+	"team_id": "PLAVNO0000",
+	"is_internal_build": "false",
+	"is_appstore_build": "true",
+	"appstore_id": "0",
+	"app_specific_url_scheme": "plavno",
+	"premium_iap_product_id": "",
+	"enable_siri": false,
+	"enable_icloud": false
+}
