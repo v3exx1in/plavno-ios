@@ -1,0 +1,37 @@
+name: Повтор, если не дали Mac
+on:
+  push:
+    branches: [ main ]
+    paths-ignore: [ '**.md' ]
+  workflow_dispatch:
+concurrency:
+  group: retry
+  cancel-in-progress: true
+permissions:
+  contents: read
+  actions: write
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Ждать и повторять
+        run: |
+          set -u
+          tries=0
+          while true; do
+            sleep 120
+            id=$(gh api "repos/$GH_REPO/actions/workflows/build.yml/runs?per_page=1" --jq '.workflow_runs[0].id') || continue
+            state=$(gh api "repos/$GH_REPO/actions/runs/$id" --jq '.status') || continue
+            [ "$state" = completed ] || continue
+            jobs=$(gh api "repos/$GH_REPO/actions/runs/$id/jobs" --jq '[.jobs[] | {c: .conclusion, n: (.steps | length)}]') || continue
+            # Ошибка в самой сборке: повтор не поможет, нужен исправленный код.
+            if echo "$jobs" | jq -e 'any(.[]; .c != "success" and .n > 0)' > /dev/null; then echo "сборка упала с ошибкой"; exit 0; fi
+            if echo "$jobs" | jq -e 'all(.[]; .c == "success")' > /dev/null; then echo "готово"; exit 0; fi
+            tries=$((tries + 1))
+            [ $tries -le 15 ] || { echo "Mac не выдали 15 раз подряд"; exit 1; }
+            echo "повтор $tries"; gh api -X POST "repos/$GH_REPO/actions/runs/$id/rerun-failed-jobs" || true
+          done
