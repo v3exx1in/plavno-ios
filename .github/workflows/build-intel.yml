@@ -1,0 +1,85 @@
+# Запасной путь: Mac с Intel и Xcode 26.6 GitHub выдаёт, когда обычных Mac не хватает.
+name: Plavno iOS (Intel)
+on:
+  push:
+    branches: [ main ]
+    paths-ignore: [ '**.md', '.github/workflows/build.yml', '.github/workflows/retry.yml', '.github/workflows/probe.yml' ]
+  workflow_dispatch:
+concurrency:
+  group: build-intel
+  cancel-in-progress: true
+permissions:
+  contents: read
+env:
+  SRC: /Users/Shared/telegram-ios
+  CACHE: /Users/Shared/bazel-cache
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: macos-26-intel
+    timeout-minutes: 355
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: iphone-intel, configuration: release_arm64 }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Xcode и место на диске
+        run: |
+          sudo xcode-select -s /Applications/Xcode_26.6.app/Contents/Developer
+          for x in /Applications/Xcode_26.[0-5]*.app "$HOME/Library/Android"; do sudo rm -rf "$x" 2>/dev/null || true; done
+          xcrun metal --version || xcodebuild -downloadComponent MetalToolchain || true
+          xcodebuild -version; sysctl -n hw.ncpu hw.memsize; df -h /
+          echo "::notice::Свободно: $(df -h / | awk 'END{print $4}')"
+      - name: Исходники Telegram
+        run: |
+          mkdir -p "$SRC" && cd "$SRC" && git init -q
+          git remote add origin https://github.com/TelegramMessenger/Telegram-iOS.git
+          git fetch -q --depth 1 origin "$(cat "$GITHUB_WORKSPACE/UPSTREAM")"
+          git checkout -q FETCH_HEAD
+          git submodule update --init --recursive --depth 1 --jobs 8 > /dev/null
+          git apply --whitespace=nowarn "$GITHUB_WORKSPACE/plavno-ios.patch"
+          python3 "$GITHUB_WORKSPACE/tools/xcode26.py" "$SRC"
+          git status --short | head -40; df -h /
+      - name: Временная подпись
+        run: bash tools/make_signing.sh "$RUNNER_TEMP/signing"
+      - uses: actions/cache/restore@v4
+        with:
+          path: /Users/Shared/bazel-cache
+          key: bazel-${{ matrix.name }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: bazel-${{ matrix.name }}-
+      - name: Быстрая проверка изменённых модулей
+        shell: bash
+        run: |
+          exec > >(tee "$RUNNER_TEMP/log.txt") 2>&1
+          cd "$SRC"
+          for t in //submodules/Display:Display //submodules/AvatarNode:AvatarNode //submodules/PasscodeCore:PasscodeCore; do
+            python3 -u build-system/Make/Make.py --cacheDir="$CACHE" build --configurationPath="$GITHUB_WORKSPACE/config.json" --codesigningInformationPath="$RUNNER_TEMP/signing" --configuration=${{ matrix.configuration }} --buildNumber=${{ github.run_number }} --target "$t"
+          done
+      - name: Сборка приложения
+        timeout-minutes: 300
+        shell: bash
+        run: |
+          exec > >(tee "$RUNNER_TEMP/log.txt") 2>&1
+          cd "$SRC"
+          python3 -u build-system/Make/Make.py --cacheDir="$CACHE" build --configurationPath="$GITHUB_WORKSPACE/config.json" --codesigningInformationPath="$RUNNER_TEMP/signing" --configuration=${{ matrix.configuration }} --buildNumber=${{ github.run_number }} --continueOnError
+          mkdir -p "$GITHUB_WORKSPACE/out"
+          cp bazel-bin/Telegram/Telegram.ipa "$GITHUB_WORKSPACE/out/Plavno-iOS.ipa"
+      - name: Показать ошибки
+        if: failure()
+        run: test ! -f "$RUNNER_TEMP/log.txt" || python3 tools/report.py "$RUNNER_TEMP/log.txt"
+      - name: Сохранить готовые части
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: /Users/Shared/bazel-cache
+          key: bazel-${{ matrix.name }}-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Проверка ipa
+        run: bash tools/check_ipa.sh out/Plavno-iOS.ipa
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Plavno-${{ matrix.name }}
+          path: out
+          if-no-files-found: ignore
