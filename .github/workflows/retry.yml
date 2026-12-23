@@ -21,17 +21,19 @@ jobs:
       - name: Ждать и повторять
         run: |
           set -u
-          tries=0
-          while true; do
-            sleep 120
-            id=$(gh api "repos/$GH_REPO/actions/workflows/build.yml/runs?per_page=1" --jq '.workflow_runs[0].id') || continue
-            state=$(gh api "repos/$GH_REPO/actions/runs/$id" --jq '.status') || continue
-            [ "$state" = completed ] || continue
-            jobs=$(gh api "repos/$GH_REPO/actions/runs/$id/jobs" --jq '[.jobs[] | {c: .conclusion, n: (.steps | length)}]') || continue
-            # Ошибка в самой сборке: повтор не поможет, нужен исправленный код.
-            if echo "$jobs" | jq -e 'any(.[]; .c != "success" and .n > 0)' > /dev/null; then echo "сборка упала с ошибкой"; exit 0; fi
-            if echo "$jobs" | jq -e 'all(.[]; .c == "success")' > /dev/null; then echo "готово"; exit 0; fi
-            tries=$((tries + 1))
-            [ $tries -le 25 ] || { echo "Mac не выдали 25 раз подряд"; exit 1; }
-            echo "повтор $tries"; gh api -X POST "repos/$GH_REPO/actions/runs/$id/rerun-failed-jobs" || true
+          # Две сборки ждут своих Mac независимо: ошибка в одной не мешает повторять другую.
+          declare -A stop=()
+          while [ ${#stop[@]} -lt 2 ]; do
+            sleep 90
+            for flow in build-intel.yml build.yml; do
+              [ -z "${stop[$flow]:-}" ] || continue
+              run=$(gh api "repos/$GH_REPO/actions/workflows/$flow/runs?per_page=1" --jq '.workflow_runs[0] | "\(.id) \(.status)"') || continue
+              id=${run% *}
+              [ "${run#* }" = completed ] || continue
+              jobs=$(gh api "repos/$GH_REPO/actions/runs/$id/jobs" --jq '[.jobs[] | {c: .conclusion, n: (.steps | length)}]') || continue
+              # Ошибка в самой сборке: повтор не поможет, нужен исправленный код.
+              if echo "$jobs" | jq -e 'any(.[]; .c != "success" and .n > 0)' > /dev/null; then echo "$flow: ошибка в сборке"; stop[$flow]=1; continue; fi
+              if echo "$jobs" | jq -e 'all(.[]; .c == "success")' > /dev/null; then echo "$flow: готово"; stop[$flow]=1; continue; fi
+              echo "$(date +%H:%M) $flow: повтор"; gh api -X POST "repos/$GH_REPO/actions/runs/$id/rerun-failed-jobs" > /dev/null || true
+            done
           done
