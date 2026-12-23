@@ -49,14 +49,6 @@ jobs:
           path: /Users/Shared/bazel-cache
           key: bazel-${{ matrix.name }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: bazel-${{ matrix.name }}-
-      - name: Быстрая проверка изменённых модулей
-        shell: bash
-        run: |
-          exec > >(tee "$RUNNER_TEMP/log.txt") 2>&1
-          cd "$SRC"
-          for t in //submodules/Display:Display //submodules/AvatarNode:AvatarNode //submodules/PasscodeCore:PasscodeCore; do
-            python3 -u build-system/Make/Make.py --cacheDir="$CACHE" build --configurationPath="$GITHUB_WORKSPACE/config.json" --codesigningInformationPath="$RUNNER_TEMP/signing" --configuration=${{ matrix.configuration }} --buildNumber=${{ github.run_number }} --target "$t"
-          done
       - name: Сборка приложения
         timeout-minutes: 300
         shell: bash
