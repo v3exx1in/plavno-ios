@@ -32,6 +32,6 @@ jobs:
             if echo "$jobs" | jq -e 'any(.[]; .c != "success" and .n > 0)' > /dev/null; then echo "сборка упала с ошибкой"; exit 0; fi
             if echo "$jobs" | jq -e 'all(.[]; .c == "success")' > /dev/null; then echo "готово"; exit 0; fi
             tries=$((tries + 1))
-            [ $tries -le 15 ] || { echo "Mac не выдали 15 раз подряд"; exit 1; }
+            [ $tries -le 25 ] || { echo "Mac не выдали 25 раз подряд"; exit 1; }
             echo "повтор $tries"; gh api -X POST "repos/$GH_REPO/actions/runs/$id/rerun-failed-jobs" || true
           done
