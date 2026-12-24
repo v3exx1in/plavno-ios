@@ -2,7 +2,7 @@ name: Повтор, если не дали Mac
 on:
   push:
     branches: [ main ]
-    paths-ignore: [ '**.md', '.github/workflows/build-intel.yml', '.github/workflows/probe.yml', 'tools/xcode26.py', 'tools/report.py' ]
+    paths-ignore: [ '**.md', '.github/workflows/build-intel.yml', '.github/workflows/probe.yml' ]
   workflow_dispatch:
 concurrency:
   group: retry
