@@ -48,6 +48,9 @@ cut('submodules/DebugSettingsUI/Sources/SimPlanStatusCheck.swift',
 cut('submodules/WebProxyTransport/Sources/WebProxyWebViewCarrier.swift',
     '    @available(macOS 27.0, iOS 27.0, *)\n    func webView(_ webView: WKWebView, requestGeolocationPermissionFor',
     '    /// Not macOS-only, and not optional: from iOS 18.4', '')
+# Компилятор из Xcode 26.6 падает на этом модуле. Пробуем собрать его без оптимизации.
+edit('submodules/TelegramUI/Components/ShareScreen/BUILD',
+     ('"-warnings-as-errors",', '"-warnings-as-errors",\n        "-Onone",', 1))
 # Инструменты сборки для Intel. Контрольные суммы из официальных релизов.
 edit('versions.json',
      ('"xcode": "27.1"', '"xcode": "26.6"', 1),
